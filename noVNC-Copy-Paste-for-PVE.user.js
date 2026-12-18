@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Copy/paste for PVE noVNC console
 // @namespace    https://github.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE
-// @version      1.0.5
+// @version      1.0.6
 // @description  Copy/paste clipboard text into a noVNC console viewer window (Proxmox PVE, OVH Public Cloud)
 // @author       Mariusz Krzaczkowski
 // @license      MIT
@@ -24,6 +24,9 @@ const delay = 15;
 
 (function () {
 	'use strict';
+
+	const log = (...args) => console.log('[noVNC-paste]', ...args);
+	log('script injected', location.href, 'jQuery:', typeof $ !== 'undefined' ? $.fn.jquery : 'MISSING', 'top frame:', window === window.top);
 
 	// Znaki, które nie mają swojej dosłownej reprezentacji jako "key"
 	// w standardzie KeyboardEvent - trzeba je zmapować na nazwę klawisza.
@@ -80,6 +83,8 @@ const delay = 15;
 		// Normalizacja Windowsowych końców linii (\r\n), żeby Enter nie
 		// został wysłany podwójnie dla każdej nowej linii.
 		const chars = text.replace(/\r\n/g, '\n').split('');
+		log('sending', chars.length, 'chars, ~' + Math.round((chars.length * delay) / 1000) + 's');
+		setTimeout(() => log('sending done'), delay * (chars.length + 1));
 
 		// Każdy znak dostaje swój WŁASNY, rosnący opóźnienie - dzięki temu
 		// znaki są wysyłane po kolei, a nie wszystkie naraz.
@@ -88,8 +93,47 @@ const delay = 15;
 		});
 	};
 
+	const pasteFromClipboard = () => {
+		log('paste requested');
+		navigator.clipboard
+			.readText()
+			.then((text) => {
+				log('clipboard read OK,', text.length, 'chars');
+				return text;
+			})
+			.catch((err) => {
+				// Clipboard API blocked (cross-origin iframe, Firefox, denied permission)
+				console.warn('Clipboard read failed, using prompt()', err);
+				return prompt('Wklej tekst do wysłania do konsoli:');
+			})
+			.then((text) => {
+				if (text) window.sendString(text);
+			});
+	};
+
 	$(document).ready(function () {
 		console.log('Starting...... ');
+
+		// Paste button at the top - added right away, independent of the canvas,
+		// because the remote cursor hides the local one over the canvas.
+		$('<button type="button" id="novnc-paste-btn">📋 Wklej</button>')
+			.css({
+				position: 'fixed',
+				top: '2px',
+				left: '5px',
+				zIndex: 2147483647,
+				padding: '2px 10px',
+				font: 'bold 12px sans-serif',
+				cursor: 'pointer'
+			})
+			.on('click', () => {
+				log('paste button clicked');
+				pasteFromClipboard();
+				$('#canvas-id').trigger('focus');
+			})
+			.appendTo('body');
+		log('paste button added:', $('#novnc-paste-btn').length === 1);
+
 		// Canvas noVNC (np. OVH vnc_lite.html) tworzony jest dopiero po
 		// nawiązaniu połączenia - czekamy aż się pojawi zamiast stałego 1s.
 		let tries = 0;
@@ -107,45 +151,16 @@ const delay = 15;
 			$canvas.attr('id', 'canvas-id');
 			// mouseup instead of mousedown: noVNC captures the mouse on mousedown,
 			// and a prompt() opened before mouseup would leave the button stuck.
-			const pasteFromClipboard = () => {
-				navigator.clipboard
-					.readText()
-					.catch((err) => {
-						// Clipboard API blocked (cross-origin iframe, Firefox, denied permission)
-						console.warn('Clipboard read failed, using prompt()', err);
-						return prompt('Wklej tekst do wysłania do konsoli:');
-					})
-					.then((text) => {
-						if (text) window.sendString(text);
-					});
-			};
 			$canvas.on('mouseup', (e) => {
 				if (e.button == 2) {
 					// Right Click
+					log('right click on canvas');
 					e.preventDefault(); // nie pokazuj menu kontekstowego przeglądarki
 					pasteFromClipboard();
 				}
 			});
 			// wyłącz natywne menu kontekstowe na canvasie, żeby prawy klik działał czysto jako "wklej"
 			$canvas.on('contextmenu', (e) => e.preventDefault());
-
-			// Paste button - the remote cursor hides the local one over the canvas
-			$('<button type="button">📋 Wklej</button>')
-				.css({
-					position: 'fixed',
-					right: '10px',
-					bottom: '10px',
-					zIndex: 99999,
-					padding: '6px 12px',
-					font: 'bold 13px sans-serif',
-					cursor: 'pointer',
-					opacity: 0.85
-				})
-				.on('click', () => {
-					pasteFromClipboard();
-					$canvas.trigger('focus');
-				})
-				.appendTo('body');
 		}, 500);
 	});
 })();
