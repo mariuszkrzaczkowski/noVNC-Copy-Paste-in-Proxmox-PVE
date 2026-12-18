@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Copy/paste for PVE noVNC console
 // @namespace    https://github.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE
-// @version      1.0.4
+// @version      1.0.5
 // @description  Copy/paste clipboard text into a noVNC console viewer window (Proxmox PVE, OVH Public Cloud)
 // @author       Mariusz Krzaczkowski
 // @license      MIT
@@ -107,24 +107,45 @@ const delay = 15;
 			$canvas.attr('id', 'canvas-id');
 			// mouseup instead of mousedown: noVNC captures the mouse on mousedown,
 			// and a prompt() opened before mouseup would leave the button stuck.
+			const pasteFromClipboard = () => {
+				navigator.clipboard
+					.readText()
+					.catch((err) => {
+						// Clipboard API blocked (cross-origin iframe, Firefox, denied permission)
+						console.warn('Clipboard read failed, using prompt()', err);
+						return prompt('Wklej tekst do wysłania do konsoli:');
+					})
+					.then((text) => {
+						if (text) window.sendString(text);
+					});
+			};
 			$canvas.on('mouseup', (e) => {
 				if (e.button == 2) {
 					// Right Click
 					e.preventDefault(); // nie pokazuj menu kontekstowego przeglądarki
-					navigator.clipboard
-						.readText()
-						.catch((err) => {
-							// Clipboard API blocked (cross-origin iframe, Firefox, denied permission)
-							console.warn('Clipboard read failed, using prompt()', err);
-							return prompt('Wklej tekst do wysłania do konsoli:');
-						})
-						.then((text) => {
-							if (text) window.sendString(text);
-						});
+					pasteFromClipboard();
 				}
 			});
 			// wyłącz natywne menu kontekstowe na canvasie, żeby prawy klik działał czysto jako "wklej"
 			$canvas.on('contextmenu', (e) => e.preventDefault());
+
+			// Paste button - the remote cursor hides the local one over the canvas
+			$('<button type="button">📋 Wklej</button>')
+				.css({
+					position: 'fixed',
+					right: '10px',
+					bottom: '10px',
+					zIndex: 99999,
+					padding: '6px 12px',
+					font: 'bold 13px sans-serif',
+					cursor: 'pointer',
+					opacity: 0.85
+				})
+				.on('click', () => {
+					pasteFromClipboard();
+					$canvas.trigger('focus');
+				})
+				.appendTo('body');
 		}, 500);
 	});
 })();
