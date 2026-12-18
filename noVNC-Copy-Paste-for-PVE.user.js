@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Copy/paste for PVE noVNC console
 // @namespace    https://github.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE
-// @version      1.0.3
-// @description  Copy/paste clipboard text into a noVNC console viewer window (for use with Proxmox specifically)
+// @version      1.0.4
+// @description  Copy/paste clipboard text into a noVNC console viewer window (Proxmox PVE, OVH Public Cloud)
 // @author       Mariusz Krzaczkowski
 // @license      MIT
 // @homepageURL  https://github.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE
@@ -10,7 +10,7 @@
 // @source       https://github.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE
 // @updateURL    https://raw.githubusercontent.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE/main/noVNC-Copy-Paste-for-PVE.user.js
 // @downloadURL  https://raw.githubusercontent.com/mariuszkrzaczkowski/noVNC-Copy-Paste-in-Proxmox-PVE/main/noVNC-Copy-Paste-for-PVE.user.js
-// @match        https://*
+// @match        https://*.cloud.ovh.net/*
 // @include      /^.*novnc.*/
 // @include      /^https?:\/\/[^/]+\/(.*\/)?vnc_lite\.html.*$/
 // @require      https://code.jquery.com/jquery-4.0.0.min.js#sha256=39a546ea9ad97f8bfaf5d3e0e8f8556adb415e470e59007ada9759dce472adaa
@@ -105,14 +105,22 @@ const delay = 15;
 			clearInterval(waitForCanvas);
 			console.log('Starting up noVNC Copy/Paste (Proxmox / OVH)');
 			$canvas.attr('id', 'canvas-id');
-			$canvas.on('mousedown', (e) => {
-				console.log(e.button);
+			// mouseup instead of mousedown: noVNC captures the mouse on mousedown,
+			// and a prompt() opened before mouseup would leave the button stuck.
+			$canvas.on('mouseup', (e) => {
 				if (e.button == 2) {
 					// Right Click
 					e.preventDefault(); // nie pokazuj menu kontekstowego przeglądarki
-					navigator.clipboard.readText().then((text) => {
-						window.sendString(text);
-					});
+					navigator.clipboard
+						.readText()
+						.catch((err) => {
+							// Clipboard API blocked (cross-origin iframe, Firefox, denied permission)
+							console.warn('Clipboard read failed, using prompt()', err);
+							return prompt('Wklej tekst do wysłania do konsoli:');
+						})
+						.then((text) => {
+							if (text) window.sendString(text);
+						});
 				}
 			});
 			// wyłącz natywne menu kontekstowe na canvasie, żeby prawy klik działał czysto jako "wklej"
